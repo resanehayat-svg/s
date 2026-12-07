@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>سامانه هوشمند حضور و غیاب و اسکن بارکد</title>
+    
+    <!-- فونت وزیرمتن برای نمایش زیبای متون فارسی -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Vazirmatn', 'sans-serif'],
+                    },
+                    colors: {
+                        primary: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- کتابخانه‌های مورد نیاز: اسکنر بارکد، اکسل (SheetJS)، نمودار (Chart.js) و آیکون‌ها (Lucide) -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            font-family: 'Vazirmatn', sans-serif;
+            background-color: #f8fafc;
+        }
+        /* استایل سفارشی برای اسکنر دوربین */
+        #reader {
+            width: 100%;
+            border-radius: 1rem;
+            overflow: hidden;
+            border: 2px dashed #cbd5e1;
+        }
+        #reader video {
+            border-radius: 0.85rem;
+            object-fit: cover;
+        }
+        /* استایل مخصوص چاپ و خروجی PDF */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #printable-area, #printable-area * {
+                visibility: visible;
+            }
+            #printable-area {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: white;
+                padding: 20px;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+        /* اسکرول‌بار تمیز */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased selection:bg-indigo-100 selection:text-indigo-700">
+
+    <!-- نوار ابزار بالا (Header) -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="bg-indigo-600 text-white p-2 rounded-xl shadow-md shadow-indigo-200">
+                    <i data-lucide="scan-barcode" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-slate-900">بارکد تردد پرو</h1>
+                    <p class="text-xs text-slate-500 hidden sm:block">مدیریت هوشمند حضور و غیاب، اسکن بارکد و تحلیل تردد</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div id="live-clock" class="hidden md:flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-xl text-sm font-semibold text-slate-700">
+                    <i data-lucide="clock" class="w-4 h-4 text-indigo-600"></i>
+                    <span dir="ltr">--:--:--</span>
+                </div>
+                <button onclick="openModal('people-modal')" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition">
+                    <i data-lucide="users" class="w-4 h-4 text-indigo-600"></i>
+                    <span>بانک افراد (<span id="people-count">0</span>)</span>
+                </button>
+                <button onclick="openModal('settings-modal')" class="flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition">
+                    <i data-lucide="settings" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">قوانین شیفت</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- محتوای اصلی -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- بخش اول: کارت‌های آمار و تحلیل لحظه‌ای -->
+        <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 no-print">
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between text-slate-500 mb-2">
+                    <span class="text-xs font-medium">کل رکوردها</span>
+                    <i data-lucide="list-checks" class="w-4 h-4 text-indigo-500"></i>
+                </div>
+                <div class="text-2xl font-extrabold text-slate-800" id="stat-total">0</div>
+            </div>
+
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between text-slate-500 mb-2">
+                    <span class="text-xs font-medium">حاضرین فعلی</span>
+                    <i data-lucide="user-check" class="w-4 h-4 text-emerald-500"></i>
+                </div>
+                <div class="text-2xl font-extrabold text-emerald-600" id="stat-present">0</div>
+            </div>
+
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between text-slate-500 mb-2">
+                    <span class="text-xs font-medium">ورود به‌موقع</span>
+                    <i data-lucide="check-circle-2" class="w-4 h-4 text-blue-500"></i>
+                </div>
+                <div class="text-2xl font-extrabold text-blue-600" id="stat-ontime">0</div>
+            </div>
+
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between text-slate-500 mb-2">
+                    <span class="text-xs font-medium">دارای تأخیر</span>
+                    <i data-lucide="alert-circle" class="w-4 h-4 text-amber-500"></i>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span class="text-2xl font-extrabold text-amber-600" id="stat-late">0</span>
+                    <span class="text-[11px] text-slate-400" id="stat-avg-late">(میانگین: ۰ د)</span>
+                </div>
+            </div>
+
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between text-slate-500 mb-2">
+                    <span class="text-xs font-medium">خروج زودهنگام</span>
+                    <i data-lucide="log-out" class="w-4 h-4 text-rose-500"></i>
+                </div>
+                <div class="text-2xl font-extrabold text-rose-600" id="stat-early">0</div>
+            </div>
+
+            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between text-slate-500 mb-2">
+                    <span class="text-xs font-medium">اسکن تکراری</span>
+                    <i data-lucide="copy" class="w-4 h-4 text-purple-500"></i>
+                </div>
+                <div class="text-2xl font-extrabold text-purple-600" id="stat-duplicates">0</div>
+            </div>
+        </section>
+
+        <!-- بخش دوم: اسکنر بارکد و نمودار تحلیل -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 no-print">
+            
+            <!-- پنل اسکنر و ثبت دستی (7 ستون) -->
+            <div class="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <h2 class="font-bold text-slate-800 flex items-center gap-2">
+                        <i data-lucide="camera" class="w-5 h-5 text-indigo-600"></i>
+                        اسکنر بارکد / QR کد و ثبت تردد
+                    </h2>
+                    
+                    <!-- انتخاب حالت ثبت تردد -->
+                    <div class="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-medium">
+                        <button type="button" onclick="setScanMode('auto')" id="mode-auto" class="scan-mode-btn px-3 py-1.5 rounded-lg bg-white text-indigo-600 shadow-sm transition">خودکار (ورود/خروج)</button>
+                        <button type="button" onclick="setScanMode('in')" id="mode-in" class="scan-mode-btn px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">فقط ورود</button>
+                        <button type="button" onclick="setScanMode('out')" id="mode-out" class="scan-mode-btn px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">فقط خروج</button>
+                    </div>
+                </div>
+
+                <!-- ناحیه دوربین -->
+                <div class="relative bg-slate-50 rounded-2xl p-3 border border-slate-200/60">
+                    <div id="reader" class="min-h-[220px] flex items-center justify-center bg-slate-900/5">
+                        <div id="camera-placeholder" class="text-center p-6 space-y-3">
+                            <div class="w-12 h-12 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center mx-auto">
+                                <i data-lucide="qr-code" class="w-6 h-6"></i>
+                            </div>
+                            <p class="text-sm text-slate-600">برای اسکن بارکد یا QR کد با دوربین، دکمه زیر را بزنید</p>
+                            <button onclick="startScanner()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-sm font-medium shadow-md shadow-indigo-200 transition inline-flex items-center gap-2">
+                                <i data-lucide="video" class="w-4 h-4"></i>
+                                روشن کردن دوربین
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- کنترل‌های دوربین -->
+                    <div id="camera-controls" class="hidden mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <select id="camera-select" onchange="switchCamera()" class="bg-white border border-slate-300 text-slate-700 text-xs rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="">انتخاب دوربین...</option>
+                        </select>
+                        <button onclick="stopScanner()" class="bg-rose-50 hover:bg-rose-100 text-rose-600 px-3 py-2 rounded-xl text-xs font-medium transition flex items-center gap-1.5">
+                            <i data-lucide="video-off" class="w-4 h-4"></i>
+                            توقف دوربین
+                        </button>
+                    </div>
+                </div>
+
+                <!-- فرم ورود دستی یا اسکنر تفنگی (USB Barcode Scanner) -->
+                <form onsubmit="handleManualSubmit(event)" class="pt-1">
+                    <label class="block text-xs font-medium text-slate-600 mb-1.5">ورود دستی کد / بارکد (یا استفاده از بارکدخوان USB):</label>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input type="text" id="manual-code" placeholder="شناسه یا بارکد را وارد یا اسکن کنید..." class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" autocomplete="off">
+                        <input type="text" id="manual-name" placeholder="نام فرد (اختیاری)" class="sm:w-44 bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-sm font-medium shadow-sm transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                            ثبت تردد
+                        </button>
+                    </div>
+                </form>
+
+                <!-- نوار وضعیت قوانین فعلی -->
+                <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-900">
+                    <div class="flex items-center gap-4">
+                        <span>🕒 شروع شیفت: <strong id="display-start-time">08:00</strong></span>
+                        <span>🏁 پایان شیفت: <strong id="display-end-time">16:00</strong></span>
+                        <span>⏳ تلورانس: <strong id="display-grace">15 دقیقه</strong></span>
+                    </div>
+                    <span class="text-indigo-600 font-medium" id="display-dup-window">ضد تکرار: 30 ثانیه</span>
+                </div>
+            </div>
+
+            <!-- پنل نمودار تحلیل وضعیت (5 ستون) -->
+            <div class="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-2">
+                    <h2 class="font-bold text-slate-800 flex items-center gap-2">
+                        <i data-lucide="pie-chart" class="w-5 h-5 text-indigo-600"></i>
+                        تحلیل آماری وضعیت تردد
+                    </h2>
+                    <button onclick="addSampleData()" class="text-xs text-indigo-600 hover:underline font-medium">
+                        + افزودن داده آزمایشی
+                    </button>
+                </div>
+                
+                <div class="relative h-56 w-full flex items-center justify-center my-auto">
+                    <canvas id="attendanceChart"></canvas>
+                </div>
+
+                <div class="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs text-slate-600">
+                    <div class="bg-slate-50 p-2.5 rounded-xl flex items-center justify-between">
+                        <span>مجموع کل تأخیرها:</span>
+                        <strong class="text-amber-600" id="summary-total-late">0 دقیقه</strong>
+                    </div>
+                    <div class="bg-slate-50 p-2.5 rounded-xl flex items-center justify-between">
+                        <span>مجموع اضافه‌کاری:</span>
+                        <strong class="text-emerald-600" id="summary-total-overtime">0 دقیقه</strong>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- بخش سوم: نوار ابزار جدول، پاکسازی و خروجی‌ها -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+            
+            <!-- هدر ابزارهای جدول -->
+            <div class="p-4 sm:p-5 border-b border-slate-200 space-y-4 no-print">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <h2 class="font-bold text-slate-800 text-base sm:text-lg flex items-center gap-2">
+                        <i data-lucide="table" class="w-5 h-5 text-indigo-600"></i>
+                        جدول گزارش و تحلیل حضور و غیاب
+                    </h2>
+
+                    <!-- دکمه‌های خروجی (Export) -->
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs text-slate-500 ml-1 hidden sm:inline">خروجی:</span>
+                        <button onclick="exportExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-medium transition flex items-center gap-1.5 shadow-sm">
+                            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                            Excel (.xlsx)
+                        </button>
+                        <button onclick="exportCSV()" class="bg-teal-600 hover:bg-teal-700 text-white px-3 py-2 rounded-xl text-xs font-medium transition flex items-center gap-1.5 shadow-sm">
+                            <i data-lucide="file-text" class="w-4 h-4"></i>
+                            CSV
+                        </button>
+                        <button onclick="exportJSON()" class="bg-slate-700 hover:bg-slate-800 text-white px-3 py-2 rounded-xl text-xs font-medium transition flex items-center gap-1.5 shadow-sm">
+                            <i data-lucide="file-json" class="w-4 h-4"></i>
+                            JSON
+                        </button>
+                        <button onclick="printReport()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 rounded-xl text-xs font-medium transition flex items-center gap-1.5 shadow-sm">
+                            <i data-lucide="printer" class="w-4 h-4"></i>
+                            چاپ / PDF
+                        </button>
+                    </div>
+                </div>
+
+                <!-- نوار جستجو، فیلتر و عملیات پاکسازی -->
+                <div class="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 pt-1">
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1">
+                        <!-- جستجو -->
+                        <div class="relative flex-1 max-w-xs">
+                            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-3"></i>
+                            <input type="text" id="search-input" oninput="renderTable()" placeholder="جستجوی نام یا بارکد..." class="w-full bg-slate-50 border border-slate-300 rounded-xl pr-9 pl-3 py-2 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+
+                        <!-- فیلتر وضعیت -->
+                        <select id="status-filter" onchange="renderTable()" class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="all">همه رکوردها</option>
+                            <option value="present">فقط حاضرین (خروج ثبت نشده)</option>
+                            <option value="ontime">ورود به‌موقع</option>
+                            <option value="late">دارای تأخیر در ورود</option>
+                            <option value="early">دارای تعجیل (خروج زودهنگام)</option>
+                            <option value="overtime">دارای اضافه‌کاری</option>
+                            <option value="duplicate">موارد تکراری</option>
+                        </select>
+                    </div>
+
+                    <!-- دکمه‌های مدیریت و پاکسازی لیست -->
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="removeDuplicates()" class="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-3 py-2 rounded-xl text-xs font-medium transition flex items-center gap-1.5">
+                            <i data-lucide="sparkles" class="w-4 h-4"></i>
+                            پاک کردن تکراری‌ها
+                        </button>
+                        <button onclick="confirmClearAll()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-2 rounded-xl text-xs font-medium transition flex items-center gap-1.5">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            پاک کردن کل لیست
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ناحیه قابل چاپ جدول -->
+            <div id="printable-area">
+                <!-- سربرگ مخصوص نسخه چاپی -->
+                <div class="hidden print:block mb-6 border-b pb-4">
+                    <h1 class="text-xl font-bold text-slate-900">گزارش جامع حضور و غیاب و تحلیل تردد</h1>
+                    <p class="text-sm text-slate-600 mt-1" id="print-meta-info"></p>
+                </div>
+
+                <!-- جدول داده‌ها -->
+                <div class="overflow-x-auto">
+                    <table class="w-full text-right border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs font-semibold">
+                                <th class="py-3.5 px-4">#</th>
+                                <th class="py-3.5 px-4">کد / بارکد</th>
+                                <th class="py-3.5 px-4">نام و مشخصات</th>
+                                <th class="py-3.5 px-4">تاریخ</th>
+                                <th class="py-3.5 px-4">ساعت ورود</th>
+                                <th class="py-3.5 px-4">ساعت خروج</th>
+                                <th class="py-3.5 px-4">مدت حضور</th>
+                                <th class="py-3.5 px-4">تحلیل ورود (تأخیر)</th>
+                                <th class="py-3.5 px-4">تحلیل خروج</th>
+                                <th class="py-3.5 px-4 text-center no-print">عملیات</th>
+                            </tr>
+                        </thead>
+                        <tbody id="attendance-tbody" class="divide-y divide-slate-100 text-xs sm:text-sm">
+                            <!-- ردیف‌ها با جاوااسکریپت ساخته می‌شوند -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- حالت خالی بودن جدول -->
+                <div id="empty-state" class="hidden py-12 px-4 text-center">
+                    <div class="w-16 h-16 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto mb-3">
+                        <i data-lucide="inbox" class="w-8 h-8"></i>
+                    </div>
+                    <h3 class="text-sm font-bold text-slate-700">هنوز هیچ ترددی ثبت نشده است</h3>
+                    <p class="text-xs text-slate-500 mt-1">بارکد را اسکن کنید یا از فرم بالا کد را به‌صورت دستی وارد نمایید.</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- مودال تنظیمات قوانین شیفت -->
+    <div id="settings-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-5">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                    <i data-lucide="sliders" class="w-5 h-5 text-indigo-600"></i>
+                    تنظیمات قوانین شیفت و تحلیل
+                </h3>
+                <button onclick="closeModal('settings-modal')" class="text-slate-400 hover:text-slate-600">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4 text-sm">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">ساعت شروع رسمی:</label>
+                        <input type="time" id="set-start-time" class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-600 mb-1">ساعت پایان رسمی:</label>
+                        <input type="time" id="set-end-time" class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">تلورانس (فرجه مجاز تأخیر به دقیقه):</label>
+                    <input type="number" id="set-grace-minutes" min="0" max="120" class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <p class="text-[11px] text-slate-400 mt-1">مثلاً اگر شروع ۰۸:۰۰ و فرجه ۱۵ دقیقه باشد، تا ۰۸:۱۵ «به‌موقع» محسوب می‌شود.</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-600 mb-1">بازه جلوگیری از اسکن تکراری (ثانیه):</label>
+                    <input type="number" id="set-dup-seconds" min="0" max="3600" class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <p class="text-[11px] text-slate-400 mt-1">اگر یک بارکد زیر این زمان دوباره اسکن شود، به عنوان «تکراری» علامت می‌خورد.</p>
+                </div>
+
+                <div class="flex items-center justify-between pt-2">
+                    <span class="text-xs font-medium text-slate-700">پخش صدای بوق هنگام اسکن موفق</span>
+                    <input type="checkbox" id="set-sound" class="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500">
+                </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button onclick="closeModal('settings-modal')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100">انصراف</button>
+                <button onclick="saveSettings()" class="px-5 py-2 rounded-xl text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">ذخیره و اعمال تغییرات</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- مودال مدیریت بانک افراد (تطبیق بارکد با نام) -->
+    <div id="people-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                    <i data-lucide="users" class="w-5 h-5 text-indigo-600"></i>
+                    بانک اطلاعات افراد (تطبیق خودکار بارکد با نام)
+                </h3>
+                <button onclick="closeModal('people-modal')" class="text-slate-400 hover:text-slate-600">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="addPerson(event)" class="flex gap-2">
+                <input type="text" id="person-code" placeholder="کد بارکد" required class="w-1/3 border border-slate-300 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <input type="text" id="person-name" placeholder="نام و نام خانوادگی" required class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-xs font-medium">افزودن</button>
+            </form>
+
+            <!-- ایمپورت گروهی از فایل CSV/Excel -->
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                <span class="text-xs text-slate-600">بارگذاری لیست از فایل اکسل/CSV (ستون اول کد، ستون دوم نام):</span>
+                <label class="cursor-pointer bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-medium transition">
+                    انتخاب فایل
+                    <input type="file" accept=".csv,.xlsx,.xls" onchange="importPeopleFile(event)" class="hidden">
+                </label>
+            </div>
+
+            <div class="max-h-60 overflow-y-auto border border-slate-200 rounded-xl">
+                <table class="w-full text-right text-xs">
+                    <thead class="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <tr>
+                            <th class="py-2 px-3">کد / بارکد</th>
+                            <th class="py-2 px-3">نام فرد</th>
+                            <th class="py-2 px-3 text-center">حذف</th>
+                        </tr>
+                    </thead>
+                    <tbody id="people-tbody" class="divide-y divide-slate-100"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- مودال ویرایش دستی یک ردیف -->
+    <div id="edit-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="font-bold text-slate-800">ویرایش رکورد تردد</h3>
+                <button onclick="closeModal('edit-modal')" class="text-slate-400 hover:text-slate-600">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <input type="hidden" id="edit-id">
+            <div class="space-y-3 text-xs">
+                <div>
+                    <label class="block font-medium text-slate-600 mb-1">کد / بارکد:</label>
+                    <input type="text" id="edit-code" class="w-full border border-slate-300 rounded-xl px-3 py-2">
+                </div>
+                <div>
+                    <label class="block font-medium text-slate-600 mb-1">نام فرد:</label>
+                    <input type="text" id="edit-name" class="w-full border border-slate-300 rounded-xl px-3 py-2">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-medium text-slate-600 mb-1">ساعت ورود (HH:MM):</label>
+                        <input type="time" id="edit-in" class="w-full border border-slate-300 rounded-xl px-3 py-2">
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-600 mb-1">ساعت خروج (HH:MM):</label>
+                        <input type="time" id="edit-out" class="w-full border border-slate-300 rounded-xl px-3 py-2">
+                    </div>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button onclick="closeModal('edit-modal')" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100">انصراف</button>
+                <button onclick="saveEdit()" class="px-5 py-2 rounded-xl text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white">ذخیره تغییرات</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- کانتینر پیام‌های اعلان (Toast Notification) و تاییدیه امنیتی -->
+    <div id="toast-container" class="fixed bottom-4 left-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <div id="confirm-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl text-center space-y-4">
+            <div class="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto">
+                <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+            </div>
+            <h3 class="font-bold text-slate-800 text-base" id="confirm-title">آیا مطمئن هستید؟</h3>
+            <p class="text-xs text-slate-500" id="confirm-desc">این عملیات غیرقابل بازگشت است.</p>
+            <div class="flex justify-center gap-3 pt-2">
+                <button onclick="closeModal('confirm-modal')" class="flex-1 py-2.5 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700">انصراف</button>
+                <button id="confirm-yes-btn" class="flex-1 py-2.5 rounded-xl text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white">بله، انجام شود</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // ۱. مدیریت وضعیت (State) و ذخیره‌سازی آفلاین
+        // ==========================================
+        const STORAGE_KEYS = {
+            RECORDS: 'attendance_pro_records_v1',
+            SETTINGS: 'attendance_pro_settings_v1',
+            PEOPLE: 'attendance_pro_people_v1'
+        };
+
+        let records = JSON.parse(localStorage.getItem(STORAGE_KEYS.RECORDS)) || [];
+        let peopleMap = JSON.parse(localStorage.getItem(STORAGE_KEYS.PEOPLE)) || {
+            '1001': 'علی محمدی',
+            '1002': 'سارا کریمی',
+            '1003': 'رضا حسینی'
+        };
+        let settings = JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS)) || {
+            startTime: '08:00',
+            endTime: '16:00',
+            graceMinutes: 15,
+            dupSeconds: 30,
+            sound: true
+        };
+
+        let scanMode = 'auto'; // 'auto' | 'in' | 'out'
+        let html5QrCode = null;
+        let isScanning = false;
+        let lastScanTimestamps = {}; // برای جلوگیری از اسکن رگباری دوربین
+        let attendanceChart = null;
+
+        // ==========================================
+        // ۲. توابع کمکی زمان، تاریخ و تحلیل تردد
+        // ==========================================
+        function getTodayJalali() {
+            try {
+                return new Intl.DateTimeFormat('fa-IR', {
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit'
+                }).format(new Date());
+            } catch (e) {
+                return new Date().toLocaleDateString();
+            }
+        }
+
+        function getCurrentTimeStr() {
+            const now = new Date();
+            return now.toTimeString().slice(0, 5); // HH:MM
+        }
+
+        function timeToMinutes(timeStr) {
+            if (!timeStr) return null;
+            const [h, m] = timeStr.split(':').map(Number);
+            return h * 60 + m;
+        }
+
+        function formatDuration(minutes) {
+            if (minutes === null || minutes < 0) return '-';
+            const h = Math.floor(minutes / 60);
+            const m = minutes % 60;
+            if (h === 0) return `${m} دقیقه`;
+            if (m === 0) return `${h} ساعت`;
+            return `${h} ساعت و ${m} د`;
+        }
+
+        // هسته اصلی تحلیل تأخیر، تعجیل و اضافه‌کاری
+        function analyzeRecord(rec) {
+            const startMin = timeToMinutes(settings.startTime);
+            const endMin = timeToMinutes(settings.endTime);
+            const grace = Number(settings.graceMinutes) || 0;
+
+            const inMin = timeToMinutes(rec.checkIn);
+            const outMin = timeToMinutes(rec.checkOut);
+
+            let lateMinutes = 0;
+            let inStatus = 'نامشخص'; // 'ontime' | 'late'
+
+            if (inMin !== null) {
+                if (inMin <= startMin + grace) {
+                    inStatus = 'ontime';
+                    lateMinutes = 0;
+                } else {
+                    inStatus = 'late';
+                    lateMinutes = inMin - startMin;
+                }
+            }
+
+            let earlyLeaveMinutes = 0;
+            let overtimeMinutes = 0;
+            let outStatus = 'present'; // 'present' | 'normal' | 'early' | 'overtime'
+            let durationMinutes = null;
+
+            if (outMin !== null && inMin !== null) {
+                durationMinutes = Math.max(0, outMin - inMin);
+                if (outMin < endMin) {
+                    outStatus = 'early';
+                    earlyLeaveMinutes = endMin - outMin;
+                } else if (outMin > endMin + 15) {
+                    outStatus = 'overtime';
+                    overtimeMinutes = outMin - endMin;
+                } else {
+                    outStatus = 'normal';
+                }
+            }
+
+            return {
+                inStatus,
+                lateMinutes,
+                outStatus,
+                earlyLeaveMinutes,
+                overtimeMinutes,
+                durationMinutes
+            };
+        }
+
+        // تولید صدای بوق با Web Audio API (کاملاً آفلاین)
+        function playBeep(type = 'success') {
+            if (!settings.sound) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'success') {
+                    osc.frequency.value = 880;
+                    osc.type = 'sine';
+                    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.12);
+                } else {
+                    osc.frequency.value = 300;
+                    osc.type = 'triangle';
+                    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.25);
+                }
+            } catch (e) {}
+        }
+
+        // نمایش پیام اعلان (Toast)
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                warning: 'bg-amber-500 text-white',
+                error: 'bg-rose-600 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            toast.className = `${colors[type]} px-4 py-3 rounded-xl shadow-lg text-xs font-medium flex items-center justify-between gap-2 pointer-events-auto transition-all duration-300 transform translate-y-2 opacity-0`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // ==========================================
+        // ۳. منطق ثبت اسکن، تشخیص تکراری و ورود/خروج
+        // ==========================================
+        function processScan(rawCode, customName = '') {
+            const code = String(rawCode).trim();
+            if (!code) return;
+
+            const nowMs = Date.now();
+            const today = getTodayJalali();
+            const currentTime = getCurrentTimeStr();
+            const resolvedName = customName.trim() || peopleMap[code] || 'بدون نام';
+
+            // بررسی تکراری بودن بر اساس بازه زمانی تنظیم‌شده
+            const lastRecForCode = [...records].reverse().find(r => r.code === code && r.date === today);
+            const isRecentDuplicate = lastRecForCode && ((nowMs - lastRecForCode.lastUpdatedMs) < (settings.dupSeconds * 1000));
+
+            if (isRecentDuplicate) {
+                // ثبت به عنوان رکورد تکراری تا کاربر بتواند ببیند یا با یک کلیک پاک کند
+                records.unshift({
+                    id: 'rec_' + nowMs + '_' + Math.random().toString(36).substr(2, 5),
+                    code,
+                    name: resolvedName,
+                    date: today,
+                    checkIn: currentTime,
+                    checkOut: null,
+                    isDuplicate: true,
+                    lastUpdatedMs: nowMs
+                });
+                playBeep('warning');
+                showToast(`اسکن تکراری برای «${resolvedName}» (${code}) شناسایی شد!`, 'warning');
+                saveAndRefresh();
+                return;
+            }
+
+            // حالت «خودکار»: اگر امروز ورود دارد و هنوز خروج نزده، خروج ثبت شود
+            if (scanMode === 'auto') {
+                const openRecord = records.find(r => r.code === code && r.date === today && !r.checkOut && !r.isDuplicate);
+                if (openRecord) {
+                    openRecord.checkOut = currentTime;
+                    openRecord.lastUpdatedMs = nowMs;
+                    playBeep('success');
+                    showToast(`خروج ثبت شد: ${openRecord.name} (${currentTime})`, 'info');
+                } else {
+                    records.unshift({
+                        id: 'rec_' + nowMs + '_' + Math.random().toString(36).substr(2, 5),
+                        code,
+                        name: resolvedName,
+                        date: today,
+                        checkIn: currentTime,
+                        checkOut: null,
+                        isDuplicate: false,
+                        lastUpdatedMs: nowMs
+                    });
+                    playBeep('success');
+                    showToast(`ورود ثبت شد: ${resolvedName} (${currentTime})`, 'success');
+                }
+            } 
+            // حالت «فقط ورود»
+            else if (scanMode === 'in') {
+                const existingIn = records.find(r => r.code === code && r.date === today && !r.isDuplicate);
+                records.unshift({
+                    id: 'rec_' + nowMs + '_' + Math.random().toString(36).substr(2, 5),
+                    code,
+                    name: resolvedName,
+                    date: today,
+                    checkIn: currentTime,
+                    checkOut: null,
+                    isDuplicate: Boolean(existingIn),
+                    lastUpdatedMs: nowMs
+                });
+                playBeep(existingIn ? 'warning' : 'success');
+                showToast(existingIn ? `ورود تکراری ثبت شد: ${resolvedName}` : `ورود ثبت شد: ${resolvedName}`, existingIn ? 'warning' : 'success');
+            } 
+            // حالت «فقط خروج»
+            else if (scanMode === 'out') {
+                const openRecord = records.find(r => r.code === code && r.date === today && !r.checkOut && !r.isDuplicate);
+                if (openRecord) {
+                    openRecord.checkOut = currentTime;
+                    openRecord.lastUpdatedMs = nowMs;
+                    playBeep('success');
+                    showToast(`خروج ثبت شد: ${openRecord.name}`, 'info');
+                } else {
+                    records.unshift({
+                        id: 'rec_' + nowMs + '_' + Math.random().toString(36).substr(2, 5),
+                        code,
+                        name: resolvedName,
+                        date: today,
+                        checkIn: null,
+                        checkOut: currentTime,
+                        isDuplicate: false,
+                        lastUpdatedMs: nowMs
+                    });
+                    playBeep('success');
+                    showToast(`خروج بدون ورود قبلی ثبت شد: ${resolvedName}`, 'warning');
+                }
+            }
+
+            saveAndRefresh();
+        }
+
+        function handleManualSubmit(e) {
+            e.preventDefault();
+            const codeInput = document.getElementById('manual-code');
+            const nameInput = document.getElementById('manual-name');
+            if (!codeInput.value.trim()) return;
+
+            processScan(codeInput.value, nameInput.value);
+            codeInput.value = '';
+            nameInput.value = '';
+            codeInput.focus();
+        }
+
+        function setScanMode(mode) {
+            scanMode = mode;
+            document.querySelectorAll('.scan-mode-btn').forEach(btn => {
+                btn.classList.remove('bg-white', 'text-indigo-600', 'shadow-sm');
+                btn.classList.add('text-slate-600');
+            });
+            const activeBtn = document.getElementById('mode-' + mode);
+            activeBtn.classList.add('bg-white', 'text-indigo-600', 'shadow-sm');
+            activeBtn.classList.remove('text-slate-600');
+        }
+
+        // ==========================================
+        // ۴. کنترل دوربین و اسکنر بارکد (html5-qrcode)
+        // ==========================================
+        async function startScanner() {
+            try {
+                document.getElementById('camera-placeholder').classList.add('hidden');
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode("reader");
+                }
+
+                const devices = await Html5Qrcode.getCameras();
+                const select = document.getElementById('camera-select');
+                select.innerHTML = '';
+
+                if (devices && devices.length > 0) {
+                    devices.forEach((dev, idx) => {
+                        const opt = document.createElement('option');
+                        opt.value = dev.id;
+                        opt.text = dev.label || `دوربین ${idx + 1}`;
+                        select.appendChild(opt);
+                    });
+                    // انتخاب دوربین عقب در موبایل در صورت وجود
+                    const backCam = devices.find(d => d.label.toLowerCase().includes('back') || d.label.toLowerCase().includes('environment'));
+                    const chosenId = backCam ? backCam.id : devices[0].id;
+                    select.value = chosenId;
+
+                    await startCameraWithId(chosenId);
+                    document.getElementById('camera-controls').classList.remove('hidden');
+                } else {
+                    showToast('هیچ دوربینی روی دستگاه یافت نشد!', 'error');
+                    document.getElementById('camera-placeholder').classList.remove('hidden');
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('دسترسی به دوربین امکان‌پذیر نیست. مجوز مرورگر را بررسی کنید.', 'error');
+                document.getElementById('camera-placeholder').classList.remove('hidden');
+            }
+        }
+
+        async function startCameraWithId(cameraId) {
+            if (isScanning && html5QrCode) {
+                await html5QrCode.stop();
+            }
+            isScanning = true;
+            await html5QrCode.start(
+                cameraId,
+                { fps: 10, qrbox: { width: 240, height: 160 } },
+                (decodedText) => {
+                    // جلوگیری از خواندن ۲۰ بار در یک ثانیه توسط فریم‌های دوربین
+                    const now = Date.now();
+                    if (lastScanTimestamps[decodedText] && now - lastScanTimestamps[decodedText] < 2500) {
+                        return;
+                    }
+                    lastScanTimestamps[decodedText] = now;
+                    processScan(decodedText);
+                },
+                () => {} // نادیده گرفتن خطاهای فریم‌های خالی
+            );
+        }
+
+        async function switchCamera() {
+            const cameraId = document.getElementById('camera-select').value;
+            if (cameraId) {
+                await startCameraWithId(cameraId);
+            }
+        }
+
+        async function stopScanner() {
+            if (html5QrCode && isScanning) {
+                await html5QrCode.stop();
+                isScanning = false;
+            }
+            document.getElementById('camera-controls').classList.add('hidden');
+            document.getElementById('camera-placeholder').classList.remove('hidden');
+        }
+
+        // ==========================================
+        // ۵. رندر جدول، آمار و نمودار
+        // ==========================================
+        function saveAndRefresh() {
+            localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(records));
+            renderStatsAndChart();
+            renderTable();
+        }
+
+        function renderStatsAndChart() {
+            let total = records.length;
+            let present = 0;
+            let ontime = 0;
+            let late = 0;
+            let early = 0;
+            let duplicates = 0;
+            let totalLateMins = 0;
+            let totalOvertimeMins = 0;
+
+            records.forEach(rec => {
+                if (rec.isDuplicate) {
+                    duplicates++;
+                    return;
+                }
+                const analysis = analyzeRecord(rec);
+                if (rec.checkIn && !rec.checkOut) present++;
+                if (rec.checkIn) {
+                    if (analysis.inStatus === 'ontime') ontime++;
+                    if (analysis.inStatus === 'late') {
+                        late++;
+                        totalLateMins += analysis.lateMinutes;
+                    }
+                }
+                if (analysis.outStatus === 'early') early++;
+                totalOvertimeMins += analysis.overtimeMinutes;
+            });
+
+            document.getElementById('stat-total').textContent = total;
+            document.getElementById('stat-present').textContent = present;
+            document.getElementById('stat-ontime').textContent = ontime;
+            document.getElementById('stat-late').textContent = late;
+            document.getElementById('stat-early').textContent = early;
+            document.getElementById('stat-duplicates').textContent = duplicates;
+
+            const avgLate = late > 0 ? Math.round(totalLateMins / late) : 0;
+            document.getElementById('stat-avg-late').textContent = `(میانگین: ${avgLate} د)`;
+            document.getElementById('summary-total-late').textContent = `${totalLateMins} دقیقه`;
+            document.getElementById('summary-total-overtime').textContent = `${totalOvertimeMins} دقیقه`;
+
+            updateChart([ontime, late, early, duplicates]);
+        }
+
+        function updateChart(dataValues) {
+            const ctx = document.getElementById('attendanceChart').getContext('2d');
+            if (attendanceChart) {
+                attendanceChart.data.datasets[0].data = dataValues;
+                attendanceChart.update();
+                return;
+            }
+
+            attendanceChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['ورود به‌موقع', 'دارای تأخیر', 'خروج زودهنگام', 'اسکن تکراری'],
+                    datasets: [{
+                        data: dataValues,
+                        backgroundColor: ['#3b82f6', '#f59e0b', '#f43f5e', '#a855f7'],
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '65%',
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                font: { family: 'Vazirmatn', size: 11 },
+                                padding: 14,
+                                usePointStyle: true
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('attendance-tbody');
+            const emptyState = document.getElementById('empty-state');
+            const search = document.getElementById('search-input').value.trim().toLowerCase();
+            const filter = document.getElementById('status-filter').value;
+
+            const filtered = records.filter(rec => {
+                const matchesSearch = rec.code.toLowerCase().includes(search) || rec.name.toLowerCase().includes(search);
+                if (!matchesSearch) return false;
+
+                const analysis = analyzeRecord(rec);
+                if (filter === 'all') return true;
+                if (filter === 'duplicate') return rec.isDuplicate;
+                if (rec.isDuplicate) return false;
+                if (filter === 'present') return rec.checkIn && !rec.checkOut;
+                if (filter === 'ontime') return rec.checkIn && analysis.inStatus === 'ontime';
+                if (filter === 'late') return analysis.inStatus === 'late';
+                if (filter === 'early') return analysis.outStatus === 'early';
+                if (filter === 'overtime') return analysis.outStatus === 'overtime';
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            tbody.innerHTML = filtered.map((rec, index) => {
+                const analysis = analyzeRecord(rec);
+
+                // نشانگر وضعیت ورود
+                let inBadge = '<span class="text-slate-400">-</span>';
+                if (rec.isDuplicate) {
+                    inBadge = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700">تکراری</span>';
+                } else if (rec.checkIn) {
+                    if (analysis.inStatus === 'ontime') {
+                        inBadge = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">به‌موقع</span>';
+                    } else {
+                        inBadge = `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">${analysis.lateMinutes} دقیقه تأخیر</span>`;
+                    }
+                }
+
+                // نشانگر وضعیت خروج
+                let outBadge = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-600">حاضر در محل</span>';
+                if (rec.isDuplicate) {
+                    outBadge = '<span class="text-slate-400 text-xs">نیاز به بررسی</span>';
+                } else if (rec.checkOut) {
+                    if (analysis.outStatus === 'early') {
+                        outBadge = `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-100 text-rose-700">${analysis.earlyLeaveMinutes} د تعجیل</span>`;
+                    } else if (analysis.outStatus === 'overtime') {
+                        outBadge = `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700">+${analysis.overtimeMinutes} د اضافه‌کاری</span>`;
+                    } else {
+                        outBadge = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700">خروج عادی</span>';
+                    }
+                }
+
+                return `
+                    <tr class="hover:bg-slate-50/90 transition ${rec.isDuplicate ? 'bg-purple-50/30' : ''}">
+                        <td class="py-3 px-4 text-slate-400 font-mono text-xs">${index + 1}</td>
+                        <td class="py-3 px-4 font-mono font-semibold text-slate-700">${rec.code}</td>
+                        <td class="py-3 px-4 font-medium text-slate-800">${rec.name}</td>
+                        <td class="py-3 px-4 text-slate-500 text-xs">${rec.date}</td>
+                        <td class="py-3 px-4 font-mono font-semibold text-emerald-700">${rec.checkIn || '--:--'}</td>
+                        <td class="py-3 px-4 font-mono font-semibold text-rose-700">${rec.checkOut || '--:--'}</td>
+                        <td class="py-3 px-4 text-xs text-slate-600">${rec.isDuplicate ? '-' : formatDuration(analysis.durationMinutes)}</td>
+                        <td class="py-3 px-4">${inBadge}</td>
+                        <td class="py-3 px-4">${outBadge}</td>
+                        <td class="py-3 px-4 text-center no-print">
+                            <div class="inline-flex items-center gap-1">
+                                ${(!rec.checkOut && !rec.isDuplicate) ? `
+                                    <button onclick="quickCheckout('${rec.id}')" title="ثبت خروج فوری" class="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition">
+                                        <i data-lucide="log-out" class="w-4 h-4"></i>
+                                    </button>
+                                ` : ''}
+                                <button onclick="openEditModal('${rec.id}')" title="ویرایش" class="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                                    <i data-lucide="edit-3" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="deleteRecord('${rec.id}')" title="حذف" class="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition">
+                                    <i data-lucide="trash" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        // ==========================================
+        // ۶. عملیات مدیریت ردیف‌ها، پاکسازی و ویرایش
+        // ==========================================
+        function quickCheckout(id) {
+            const rec = records.find(r => r.id === id);
+            if (rec) {
+                rec.checkOut = getCurrentTimeStr();
+                rec.lastUpdatedMs = Date.now();
+                saveAndRefresh();
+                showToast(`خروج برای ${rec.name} ثبت شد.`, 'info');
+            }
+        }
+
+        function deleteRecord(id) {
+            records = records.filter(r => r.id !== id);
+            saveAndRefresh();
+            showToast('رکورد حذف شد.', 'info');
+        }
+
+        function removeDuplicates() {
+            const beforeCount = records.length;
+            const seenKeys = new Set();
+            const cleaned = [];
+
+            // حفظ اولین رکورد معتبر برای هر کد در هر روز و حذف تکراری‌ها
+            [...records].reverse().forEach(rec => {
+                const key = `${rec.code}_${rec.date}`;
+                if (rec.isDuplicate || seenKeys.has(key)) {
+                    // اگر ردیف قبلی خروج نداشته و این ردیف خروج دارد، ادغام شود
+                    const existing = cleaned.find(c => c.code === rec.code && c.date === rec.date);
+                    if (existing && !existing.checkOut && rec.checkOut) {
+                        existing.checkOut = rec.checkOut;
+                    }
+                } else {
+                    seenKeys.add(key);
+                    cleaned.push(rec);
+                }
+            });
+
+            records = cleaned.reverse();
+            const removed = beforeCount - records.length;
+            saveAndRefresh();
+            showToast(removed > 0 ? `${removed} رکورد تکراری با موفقیت پاکسازی شد.` : 'مورد تکراری یافت نشد.', 'success');
+        }
+
+        function confirmClearAll() {
+            if (records.length === 0) {
+                showToast('لیست در حال حاضر خالی است.', 'info');
+                return;
+            }
+            document.getElementById('confirm-title').textContent = 'پاک کردن کل لیست حضور و غیاب؟';
+            document.getElementById('confirm-desc').textContent = `تمام ${records.length} رکورد ثبت‌شده به صورت دائمی حذف خواهند شد. پیشنهاد می‌شود ابتدا خروجی اکسل بگیرید.`;
+            const yesBtn = document.getElementById('confirm-yes-btn');
+            yesBtn.onclick = () => {
+                records = [];
+                saveAndRefresh();
+                closeModal('confirm-modal');
+                showToast('کل لیست پاکسازی شد.', 'warning');
+            };
+            openModal('confirm-modal');
+        }
+
+        function openEditModal(id) {
+            const rec = records.find(r => r.id === id);
+            if (!rec) return;
+            document.getElementById('edit-id').value = rec.id;
+            document.getElementById('edit-code').value = rec.code;
+            document.getElementById('edit-name').value = rec.name;
+            document.getElementById('edit-in').value = rec.checkIn || '';
+            document.getElementById('edit-out').value = rec.checkOut || '';
+            openModal('edit-modal');
+        }
+
+        function saveEdit() {
+            const id = document.getElementById('edit-id').value;
+            const rec = records.find(r => r.id === id);
+            if (rec) {
+                rec.code = document.getElementById('edit-code').value.trim();
+                rec.name = document.getElementById('edit-name').value.trim();
+                rec.checkIn = document.getElementById('edit-in').value || null;
+                rec.checkOut = document.getElementById('edit-out').value || null;
+                rec.isDuplicate = false;
+                saveAndRefresh();
+                closeModal('edit-modal');
+                showToast('تغییرات با موفقیت ذخیره شد.', 'success');
+            }
+        }
+
+        // ==========================================
+        // ۷. خروجی گرفتن در فرمت‌های استاندارد (Excel, CSV, JSON, Print/PDF)
+        // ==========================================
+        function prepareExportData() {
+            return records.map((rec, idx) => {
+                const a = analyzeRecord(rec);
+                return {
+                    'ردیف': idx + 1,
+                    'کد بارکد': rec.code,
+                    'نام و نام خانوادگی': rec.name,
+                    'تاریخ': rec.date,
+                    'ساعت ورود': rec.checkIn || '-',
+                    'ساعت خروج': rec.checkOut || '-',
+                    'مدت حضور (دقیقه)': a.durationMinutes !== null ? a.durationMinutes : 0,
+                    'وضعیت ورود': rec.isDuplicate ? 'تکراری' : (a.inStatus === 'ontime' ? 'به‌موقع' : 'دارای تأخیر'),
+                    'میزان تأخیر (دقیقه)': rec.isDuplicate ? 0 : a.lateMinutes,
+                    'وضعیت خروج': rec.isDuplicate ? 'تکراری' : (a.outStatus === 'early' ? 'تعجیل در خروج' : (a.outStatus === 'overtime' ? 'اضافه‌کاری' : (rec.checkOut ? 'عادی' : 'حاضر'))),
+                    'تعجیل خروج (دقیقه)': rec.isDuplicate ? 0 : a.earlyLeaveMinutes,
+                    'اضافه‌کاری (دقیقه)': rec.isDuplicate ? 0 : a.overtimeMinutes
+                };
+            });
+        }
+
+        function exportExcel() {
+            if (records.length === 0) return showToast('داده‌ای برای خروجی وجود ندارد.', 'warning');
+            const data = prepareExportData();
+            const worksheet = XLSX.utils.json_to_sheet(data);
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "گزارش تردد");
+            XLSX.writeFile(workbook, `Attendance_Report_${getTodayJalali().replace(/\//g, '-')}.xlsx`);
+            showToast('فایل اکسل (XLSX) دانلود شد.', 'success');
+        }
+
+        function exportCSV() {
+            if (records.length === 0) return showToast('داده‌ای برای خروجی وجود ندارد.', 'warning');
+            const data = prepareExportData();
+            const headers = Object.keys(data[0]);
+            const csvRows = [
+                headers.join(','),
+                ...data.map(row => headers.map(h => `"${String(row[h]).replace(/"/g, '""')}"`).join(','))
+            ];
+            // افزودن BOM برای پشتیبانی کامل از حروف فارسی در اکسل
+            const csvString = '\uFEFF' + csvRows.join('\n');
+            const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+            downloadBlob(blob, `Attendance_Report_${getTodayJalali().replace(/\//g, '-')}.csv`);
+            showToast('فایل CSV با پشتیبانی فارسی دانلود شد.', 'success');
+        }
+
+        function exportJSON() {
+            if (records.length === 0) return showToast('داده‌ای برای خروجی وجود ندارد.', 'warning');
+            const enriched = records.map(r => ({ ...r, analysis: analyzeRecord(r) }));
+            const blob = new Blob([JSON.stringify(enriched, null, 2)], { type: 'application/json' });
+            downloadBlob(blob, `Attendance_Data_${getTodayJalali().replace(/\//g, '-')}.json`);
+            showToast('فایل JSON دانلود شد.', 'success');
+        }
+
+        function downloadBlob(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function printReport() {
+            if (records.length === 0) return showToast('داده‌ای برای چاپ وجود ندارد.', 'warning');
+            document.getElementById('print-meta-info').textContent = `تاریخ گزارش: ${getTodayJalali()} | شیفت رسمی: ${settings.startTime} تا ${settings.endTime} | تعداد کل رکوردها: ${records.length}`;
+            window.print();
+        }
+
+        // ==========================================
+        // ۸. تنظیمات قوانین و مدیریت بانک افراد
+        // ==========================================
+        function openModal(id) {
+            if (id === 'settings-modal') {
+                document.getElementById('set-start-time').value = settings.startTime;
+                document.getElementById('set-end-time').value = settings.endTime;
+                document.getElementById('set-grace-minutes').value = settings.graceMinutes;
+                document.getElementById('set-dup-seconds').value = settings.dupSeconds;
+                document.getElementById('set-sound').checked = settings.sound;
+            } else if (id === 'people-modal') {
+                renderPeopleTable();
+            }
+            const modal = document.getElementById(id);
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id);
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function saveSettings() {
+            settings.startTime = document.getElementById('set-start-time').value || '08:00';
+            settings.endTime = document.getElementById('set-end-time').value || '16:00';
+            settings.graceMinutes = Number(document.getElementById('set-grace-minutes').value) || 0;
+            settings.dupSeconds = Number(document.getElementById('set-dup-seconds').value) || 0;
+            settings.sound = document.getElementById('set-sound').checked;
+
+            localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+            updateSettingsBanner();
+            saveAndRefresh();
+            closeModal('settings-modal');
+            showToast('قوانین شیفت ذخیره و تحلیل‌ها به‌روزرسانی شد.', 'success');
+        }
+
+        function updateSettingsBanner() {
+            document.getElementById('display-start-time').textContent = settings.startTime;
+            document.getElementById('display-end-time').textContent = settings.endTime;
+            document.getElementById('display-grace').textContent = `${settings.graceMinutes} دقیقه`;
+            document.getElementById('display-dup-window').textContent = `ضد تکرار: ${settings.dupSeconds} ثانیه`;
+        }
+
+        function renderPeopleTable() {
+            const tbody = document.getElementById('people-tbody');
+            const entries = Object.entries(peopleMap);
+            document.getElementById('people-count').textContent = entries.length;
+
+            tbody.innerHTML = entries.map(([code, name]) => `
+                <tr>
+                    <td class="py-2 px-3 font-mono font-semibold">${code}</td>
+                    <td class="py-2 px-3">${name}</td>
+                    <td class="py-2 px-3 text-center">
+                        <button onclick="removePerson('${code}')" class="text-rose-500 hover:text-rose-700">حذف</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function addPerson(e) {
+            e.preventDefault();
+            const code = document.getElementById('person-code').value.trim();
+            const name = document.getElementById('person-name').value.trim();
+            if (code && name) {
+                peopleMap[code] = name;
+                localStorage.setItem(STORAGE_KEYS.PEOPLE, JSON.stringify(peopleMap));
+                document.getElementById('person-code').value = '';
+                document.getElementById('person-name').value = '';
+                renderPeopleTable();
+                showToast('فرد به بانک اطلاعات اضافه شد.', 'success');
+            }
+        }
+
+        function removePerson(code) {
+            delete peopleMap[code];
+            localStorage.setItem(STORAGE_KEYS.PEOPLE, JSON.stringify(peopleMap));
+            renderPeopleTable();
+        }
+
+        function importPeopleFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+                    let added = 0;
+                    rows.forEach(row => {
+                        if (row[0] && row[1]) {
+                            peopleMap[String(row[0]).trim()] = String(row[1]).trim();
+                            added++;
+                        }
+                    });
+                    localStorage.setItem(STORAGE_KEYS.PEOPLE, JSON.stringify(peopleMap));
+                    renderPeopleTable();
+                    showToast(`${added} نفر از فایل بارگذاری شدند.`, 'success');
+                } catch (err) {
+                    showToast('خطا در خواندن فایل. فرمت اکسل یا CSV را بررسی کنید.', 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        // افزودن داده‌های نمونه برای تست سریع امکانات تحلیلی
+        function addSampleData() {
+            const today = getTodayJalali();
+            const now = Date.now();
+            const samples = [
+                { id: 'smp_1_' + now, code: '1001', name: 'علی محمدی', date: today, checkIn: '07:55', checkOut: '16:10', isDuplicate: false, lastUpdatedMs: now - 500000 },
+                { id: 'smp_2_' + now, code: '1002', name: 'سارا کریمی', date: today, checkIn: '08:32', checkOut: '15:20', isDuplicate: false, lastUpdatedMs: now - 400000 },
+                { id: 'smp_3_' + now, code: '1003', name: 'رضا حسینی', date: today, checkIn: '08:05', checkOut: null, isDuplicate: false, lastUpdatedMs: now - 300000 },
+                { id: 'smp_4_' + now, code: '1002', name: 'سارا کریمی', date: today, checkIn: '08:32', checkOut: null, isDuplicate: true, lastUpdatedMs: now - 399000 }
+            ];
+            records = [...samples, ...records];
+            saveAndRefresh();
+            showToast('۴ رکورد نمونه (به‌موقع، تأخیر، تعجیل و تکراری) اضافه شد.', 'info');
+        }
+
+        // راه‌اندازی اولیه در هنگام بارگذاری صفحه
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            updateSettingsBanner();
+            renderPeopleTable();
+            saveAndRefresh();
+
+            // ساعت زنده هدر
+            setInterval(() => {
+                const clockEl = document.querySelector('#live-clock span');
+                if (clockEl) {
+                    clockEl.textContent = new Date().toLocaleTimeString('en-GB');
+                }
+            }, 1000);
+        });
+    </script>
+</body>
+</html>
